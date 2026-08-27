@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CQRS & MediatR Studio | ASP.NET Core .NET 8</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- TOP HEADER -->
+    <header class="app-header">
+      <div class="header-brand">
+        <div class="logo-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>CQRS & MediatR Studio</h1>
+          <span class="badge-subtitle">ASP.NET Core .NET 8 • SQLite • FluentValidation • Domain Events</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="db-status-pill">
+          <span class="pulse-dot"></span>
+          <span>SQLite: <code>cqrs_practice.db</code></span>
+        </div>
+        <button id="themeToggleBtn" class="btn-icon" title="Chuyển đổi giao diện Sáng/Tối">
+          <svg id="themeIconSun" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg id="themeIconMoon" class="icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <a href="/swagger" target="_blank" class="btn btn-secondary btn-sm" title="Mở tài liệu Swagger OpenAPI">
+          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+          Swagger API
+        </a>
+      </div>
+    </header>
+
+    <!-- STATS OVERVIEW CARDS -->
+    <section class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-icon icon-blue">📦</div>
+        <div class="stat-info">
+          <span class="stat-label">Tổng sản phẩm (Query)</span>
+          <h3 id="statTotalCount">0</h3>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon icon-emerald">💰</div>
+        <div class="stat-info">
+          <span class="stat-label">Tổng giá trị kho</span>
+          <h3 id="statTotalValue">0 đ</h3>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon icon-amber">⚠️</div>
+        <div class="stat-info">
+          <span class="stat-label">Cảnh báo tồn kho thấp</span>
+          <h3 id="statLowStock">0</h3>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon icon-purple">⚡</div>
+        <div class="stat-info">
+          <span class="stat-label">Pipeline Behaviors</span>
+          <h3 class="stat-active">2 Active</h3>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAIN 2-COLUMN LAYOUT -->
+    <main class="main-layout">
+      <!-- LEFT COLUMN: CRUD OPERATIONS (COMMAND & QUERY) -->
+      <div class="content-left">
+        <!-- COMMAND SECTION: FORM TẠO / SỬA -->
+        <section class="card form-card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="cqrs-tag command-tag">COMMAND</span>
+              <h2 id="formTitle">Tạo Sản Phẩm Mới (CreateProductCommand)</h2>
+            </div>
+            <div class="preset-dropdown-container">
+              <button id="btnQuickTest" class="btn btn-ghost btn-xs" title="Điền dữ liệu mẫu để thử nghiệm nhanh">
+                ⚡ Dữ liệu mẫu test
+              </button>
+            </div>
+          </div>
+
+          <form id="productForm" class="product-form" novalidate>
+            <input type="hidden" id="productId" value="">
+            
+            <div class="form-grid">
+              <div class="form-group full-width">
+                <label for="productName">Tên sản phẩm <span class="required">*</span></label>
+                <input type="text" id="productName" placeholder="VD: Bàn phím cơ không dây Keychron..." required>
+                <span class="error-msg" id="errName"></span>
+              </div>
+
+              <div class="form-group">
+                <label for="productSku">Mã SKU (Duy nhất) <span class="required">*</span></label>
+                <input type="text" id="productSku" placeholder="VD: PROD-KEY-001" required>
+                <span class="error-msg" id="errSku"></span>
+              </div>
+
+              <div class="form-group">
+                <label for="productPrice">Đơn giá (VNĐ) <span class="required">*</span></label>
+                <input type="number" id="productPrice" placeholder="VD: 1500000" min="1" step="10000" required>
+                <span class="error-msg" id="errPrice"></span>
+              </div>
+
+              <div class="form-group">
+                <label for="productStock">Số lượng tồn kho <span class="required">*</span></label>
+                <input type="number" id="productStock" placeholder="VD: 20" min="0" required>
+                <span class="form-hint">Nhập &le; 5 để kích hoạt InventoryAlertHandler</span>
+                <span class="error-msg" id="errStock"></span>
+              </div>
+            </div>
+
+            <!-- Validation Error Alert Box -->
+            <div id="formAlertBox" class="alert-box hidden"></div>
+
+            <div class="form-actions">
+              <button type="button" id="btnCancelEdit" class="btn btn-secondary hidden">Hủy sửa</button>
+              <button type="button" id="btnResetForm" class="btn btn-ghost">Làm mới</button>
+              <button type="submit" id="btnSubmit" class="btn btn-primary">
+                <span class="btn-spinner hidden" id="submitSpinner"></span>
+                <span id="btnSubmitText">Gửi CreateProductCommand</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- QUERY SECTION: BẢNG DANH SÁCH SẢN PHẨM -->
+        <section class="card table-card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="cqrs-tag query-tag">QUERY</span>
+              <h2>Danh Sách Sản Phẩm (GetProductsQuery - AsNoTracking)</h2>
+            </div>
+            <div class="table-actions">
+              <button id="btnRefreshList" class="btn-icon-secondary" title="Làm mới danh sách">
+                <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Search & Filter Toolbar -->
+          <div class="search-toolbar">
+            <div class="search-input-wrapper">
+              <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              <input type="text" id="searchInput" placeholder="Tìm kiếm theo Tên hoặc SKU sản phẩm...">
+              <button id="btnClearSearch" class="btn-clear hidden">&times;</button>
+            </div>
+          </div>
+
+          <!-- Products Table -->
+          <div class="table-container">
+            <table class="data-table" id="productsTable">
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Tên sản phẩm</th>
+                  <th class="text-right">Đơn giá</th>
+                  <th class="text-center">Tồn kho</th>
+                  <th>Ngày tạo</th>
+                  <th class="text-center">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="productsTableBody">
+                <tr>
+                  <td colspan="6" class="text-center loading-cell">Đang tải dữ liệu từ CSDL SQLite...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Pagination Bar -->
+          <div class="pagination-container" id="paginationContainer">
+            <span class="pagination-info" id="paginationInfo">Hiển thị 0/0 sản phẩm</span>
+            <div class="pagination-buttons">
+              <button id="btnPrevPage" class="btn btn-ghost btn-xs" disabled>&laquo; Trang trước</button>
+              <span id="currentPageBadge" class="page-badge">Trang 1/1</span>
+              <button id="btnNextPage" class="btn btn-ghost btn-xs" disabled>Trang sau &raquo;</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN: LIVE CQRS PIPELINE & EVENT STREAM -->
+      <div class="content-right">
+        <section class="card pipeline-card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="cqrs-tag pipeline-tag">LIVE TRACE</span>
+              <h2>CQRS Pipeline & Event Inspector</h2>
+            </div>
+            <div class="log-controls">
+              <button id="btnClearLogs" class="btn btn-ghost btn-xs" title="Xóa toàn bộ lịch sử log">Dọn dẹp</button>
+            </div>
+          </div>
+
+          <!-- Interactive Pipeline Visual Diagram -->
+          <div class="pipeline-stepper" id="pipelineStepper">
+            <div class="stepper-track"></div>
+            <div class="step-node active" id="stepNodeHttp" data-step="http">
+              <div class="node-icon">🌐</div>
+              <span class="node-label">HTTP Req</span>
+            </div>
+            <div class="step-line" id="line1"></div>
+            <div class="step-node" id="stepNodePerf" data-step="perf">
+              <div class="node-icon">⏱️</div>
+              <span class="node-label">Perf Log</span>
+            </div>
+            <div class="step-line" id="line2"></div>
+            <div class="step-node" id="stepNodeVal" data-step="val">
+              <div class="node-icon">🛡️</div>
+              <span class="node-label">FluentVal</span>
+            </div>
+            <div class="step-line" id="line3"></div>
+            <div class="step-node" id="stepNodeHandler" data-step="handler">
+              <div class="node-icon">⚙️</div>
+              <span class="node-label">Handler</span>
+            </div>
+            <div class="step-line" id="line4"></div>
+            <div class="step-node" id="stepNodeDb" data-step="db">
+              <div class="node-icon">🗄️</div>
+              <span class="node-label">SQLite</span>
+            </div>
+            <div class="step-line" id="line5"></div>
+            <div class="step-node" id="stepNodeEvent" data-step="event">
+              <div class="node-icon">📢</div>
+              <span class="node-label">Pub/Sub</span>
+            </div>
+          </div>
+
+          <!-- Live Activity Log Stream -->
+          <div class="log-filter-bar">
+            <span class="filter-label">Bộ lọc:</span>
+            <button class="log-filter-btn active" data-filter="All">Tất cả</button>
+            <button class="log-filter-btn" data-filter="Command">Command</button>
+            <button class="log-filter-btn" data-filter="Query">Query</button>
+            <button class="log-filter-btn" data-filter="Pipeline">Pipeline</button>
+            <button class="log-filter-btn" data-filter="DomainEvent">Domain Event</button>
+          </div>
+
+          <div class="log-stream-container" id="logStreamContainer">
+            <div class="log-stream-list" id="logStreamList">
+              <!-- Dynamically populated activity cards -->
+            </div>
+          </div>
+
+          <!-- Architecture Knowledge Quick Reference -->
+          <div class="architecture-box">
+            <h4>💡 Luồng xử lý CQRS trong dự án:</h4>
+            <ul>
+              <li><strong>Thin Controller:</strong> <code>ProductsController</code> chỉ inject <code>ISender</code>, dispatch command/query.</li>
+              <li><strong>Pipeline:</strong> Chạy tuần tự <code>PerformanceLoggingBehavior</code> &rarr; <code>ValidationBehavior</code> &rarr; Handler.</li>
+              <li><strong>Domain Event (Pub/Sub):</strong> Khi tạo xong, <code>ProductCreatedNotification</code> được gửi song song tới <code>AuditLogHandler</code> &amp; <code>InventoryAlertHandler</code>.</li>
+            </ul>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- TOAST NOTIFICATION CONTAINER -->
+    <div id="toastContainer" class="toast-container"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

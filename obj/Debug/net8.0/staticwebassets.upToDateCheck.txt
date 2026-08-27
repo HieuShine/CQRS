@@ -1,0 +1,3 @@
+wwwroot\style.css
+wwwroot\index.html
+wwwroot\app.js
