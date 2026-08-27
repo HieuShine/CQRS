@@ -10,85 +10,84 @@ using Microsoft.Extensions.Logging;
 
 namespace CQRS_Demo.Features.Products.Commands.CreateProduct;
 
-/// <summary>
-/// Handler xử lý Command tạo mới sản phẩm:
-/// 1. Kiểm tra tính duy nhất của SKU trong CSDL SQLite
-/// 2. Khởi tạo và lưu Entity vào SQLite DB
-/// 3. Bắn Domain Event (Notification) qua IPublisher cho các Handlers xử lý bất đồng bộ
-/// 4. Trả về Id của sản phẩm mới tạo
-/// </summary>
 public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand, Guid>
 {
-    private readonly AppDbContext _context;
+    private readonly WriteDbContext _writeContext;
     private readonly IPublisher _publisher;
     private readonly IActivityLogService _activityLog;
+    private readonly ISyncSettingsService _syncSettings;
     private readonly ILogger<CreateProductCommandHandler> _logger;
 
     public CreateProductCommandHandler(
-        AppDbContext context,
+        WriteDbContext writeContext,
         IPublisher publisher,
         IActivityLogService activityLog,
+        ISyncSettingsService syncSettings,
         ILogger<CreateProductCommandHandler> logger)
     {
-        _context = context;
+        _writeContext = writeContext;
         _publisher = publisher;
         _activityLog = activityLog;
+        _syncSettings = syncSettings;
         _logger = logger;
     }
 
     public async Task<Guid> Handle(CreateProductCommand request, CancellationToken cancellationToken)
     {
-        // 1. Kiểm tra SKU đã tồn tại chưa
-        var skuExists = await _context.Products
-            .AnyAsync(p => p.Sku.ToLower() == request.Sku.Trim().ToLower(), cancellationToken);
+        _syncSettings.IncrementCommands();
+
+        var skuNormalized = request.Sku.Trim().ToUpperInvariant();
+        var skuExists = await _writeContext.Products
+            .AnyAsync(p => p.Sku == skuNormalized, cancellationToken);
 
         if (skuExists)
         {
             _activityLog.Log(
                 category: "Command",
                 stage: "ValidationFailed",
-                title: "[Business Rule Check Failed]",
-                detail: $"Mã SKU '{request.Sku}' đã tồn tại trong CSDL SQLite.",
+                title: "[Write DB Rule Check Failed]",
+                detail: $"Mã SKU '{request.Sku}' đã tồn tại trong Write Database (write_cqrs.db).",
                 status: "Error"
             );
 
             throw new CustomValidationException(new[]
             {
-                new ValidationFailure(nameof(request.Sku), $"Mã SKU '{request.Sku}' đã tồn tại trong hệ thống. Vui lòng chọn mã khác.")
+                new ValidationFailure(nameof(request.Sku), $"Mã SKU '{request.Sku}' đã tồn tại. Vui lòng chọn mã khác.")
             });
         }
 
-        // 2. Tạo Entity mới
+        var category = string.IsNullOrWhiteSpace(request.Category) ? "Điện tử & Phụ kiện" : request.Category.Trim();
         var product = new Product
         {
             Id = Guid.NewGuid(),
             Name = request.Name.Trim(),
-            Sku = request.Sku.Trim().ToUpperInvariant(),
+            Sku = skuNormalized,
+            Category = category,
             Price = request.Price,
             StockQuantity = request.StockQuantity,
-            CreatedAt = DateTime.UtcNow
+            Description = request.Description ?? "",
+            CreatedAt = DateTime.UtcNow,
+            Version = 1
         };
 
-        // 3. Ghi xuống SQLite Database
-        _context.Products.Add(product);
-        await _context.SaveChangesAsync(cancellationToken);
+        _writeContext.Products.Add(product);
+        await _writeContext.SaveChangesAsync(cancellationToken);
 
         _activityLog.Log(
             category: "Command",
             stage: "DatabaseSaved",
-            title: "[SQLite DB Saved]",
-            detail: $"Đã chèn bản ghi Product '{product.Name}' vào file cqrs_practice.db với Id: {product.Id}.",
+            title: "[Write DB Saved]",
+            detail: $"[GHI 1 DB] Đã lưu bản ghi '{product.Name}' (SKU: {product.Sku}) vào write_cqrs.db.",
             status: "Success"
         );
 
-        _logger.LogInformation("[CQRS Command] Đã tạo sản phẩm thành công: Id={Id}, Sku={Sku}", product.Id, product.Sku);
+        _logger.LogInformation("[CQRS Command] Đã ghi Write DB: Id={Id}, Sku={Sku}", product.Id, product.Sku);
 
-        // 4. Phát tán Domain Event (Pub/Sub Notification)
         _activityLog.Log(
             category: "DomainEvent",
             stage: "EventDispatched",
             title: "[Domain Event Dispatched]",
-            detail: $"Phát tán sự kiện ProductCreatedNotification tới tất cả các Notification Handlers đã đăng ký.",
+            detail: $"Phát tán ProductCreatedNotification để kích hoạt ReadDbProjectionHandler đồng bộ sang read_cqrs.db...",
             status: "Info"
         );
 
@@ -96,8 +95,11 @@ public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand,
             product.Id,
             product.Name,
             product.Sku,
+            product.Category,
             product.Price,
-            product.StockQuantity
+            product.StockQuantity,
+            product.Description,
+            product.CreatedAt
         ), cancellationToken);
 
         return product.Id;

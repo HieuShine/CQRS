@@ -64,4 +64,4 @@ D:\HiNET\CQRS\obj\Debug\net8.0\refint\CQRS_Demo.dll
 D:\HiNET\CQRS\obj\Debug\net8.0\CQRS_Demo.pdb
 D:\HiNET\CQRS\obj\Debug\net8.0\CQRS_Demo.genruntimeconfig.cache
 D:\HiNET\CQRS\obj\Debug\net8.0\ref\CQRS_Demo.dll
-D:\HiNET\CQRS\obj\Debug\net8.0\staticwebassets.upToDateCheck.txt
+d:\HiNET\CQRS\obj\Debug\net8.0\CQRS_Demo.sourcelink.json

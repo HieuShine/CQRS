@@ -1,59 +1,63 @@
 using CQRS_Demo.Common.Services;
+using CQRS_Demo.Features.Products.Events;
 using CQRS_Demo.Infrastructure.Persistence;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace CQRS_Demo.Features.Products.Commands.DeleteProduct;
 
 public class DeleteProductCommandHandler : IRequestHandler<DeleteProductCommand, bool>
 {
-    private readonly AppDbContext _context;
+    private readonly WriteDbContext _writeContext;
+    private readonly IPublisher _publisher;
     private readonly IActivityLogService _activityLog;
+    private readonly ISyncSettingsService _syncSettings;
     private readonly ILogger<DeleteProductCommandHandler> _logger;
 
     public DeleteProductCommandHandler(
-        AppDbContext context,
+        WriteDbContext writeContext,
+        IPublisher publisher,
         IActivityLogService activityLog,
+        ISyncSettingsService syncSettings,
         ILogger<DeleteProductCommandHandler> logger)
     {
-        _context = context;
+        _writeContext = writeContext;
+        _publisher = publisher;
         _activityLog = activityLog;
+        _syncSettings = syncSettings;
         _logger = logger;
     }
 
     public async Task<bool> Handle(DeleteProductCommand request, CancellationToken cancellationToken)
     {
-        var product = await _context.Products
-            .FirstOrDefaultAsync(p => p.Id == request.Id, cancellationToken);
+        _syncSettings.IncrementCommands();
 
+        var product = await _writeContext.Products.FindAsync(new object[] { request.Id }, cancellationToken);
         if (product == null)
         {
-            _activityLog.Log(
-                category: "Command",
-                stage: "NotFound",
-                title: "[Delete Product Failed]",
-                detail: $"Không tìm thấy sản phẩm cần xóa với Id: {request.Id}",
-                status: "Warning"
-            );
-            return false;
+            throw new KeyNotFoundException($"Không tìm thấy sản phẩm có Id: {request.Id} trong Write Database.");
         }
 
         var productName = product.Name;
         var productSku = product.Sku;
 
-        _context.Products.Remove(product);
-        await _context.SaveChangesAsync(cancellationToken);
+        _writeContext.Products.Remove(product);
+        await _writeContext.SaveChangesAsync(cancellationToken);
 
         _activityLog.Log(
             category: "Command",
-            stage: "DatabaseDeleted",
-            title: "[SQLite DB Deleted]",
-            detail: $"Đã xóa vĩnh viễn sản phẩm '{productName}' (SKU: {productSku}) khỏi CSDL.",
+            stage: "DatabaseSaved",
+            title: "[Write DB Deleted]",
+            detail: $"[GHI 1 DB] Đã xóa sản phẩm '{productName}' (SKU: {productSku}) khỏi write_cqrs.db.",
             status: "Success"
         );
 
-        _logger.LogInformation("[CQRS Command] Đã xóa sản phẩm: Id={Id}, Sku={Sku}", request.Id, productSku);
+        await _publisher.Publish(new ProductDeletedNotification(
+            request.Id,
+            productName,
+            productSku
+        ), cancellationToken);
+
         return true;
     }
 }

@@ -10,55 +10,60 @@ using System.Reflection;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ==========================================
-// 1. CẤU HÌNH DATABASE (EF Core SQLite)
-// ==========================================
-var dbPath = Path.Combine(builder.Environment.ContentRootPath, "cqrs_practice.db");
-builder.Services.AddDbContext<AppDbContext>(options =>
+// =========================================================================
+// 1. CẤU HÌNH 2 CƠ SỞ DỮ LIỆU ĐỘC LẬP (CQRS Dual Database: Write & Read)
+// =========================================================================
+var writeDbPath = Path.Combine(builder.Environment.ContentRootPath, "write_cqrs.db");
+var readDbPath = Path.Combine(builder.Environment.ContentRootPath, "read_cqrs.db");
+
+// Write Database (Ghi 1 DB) - Phục vụ Commands
+builder.Services.AddDbContext<WriteDbContext>(options =>
 {
-    options.UseSqlite($"Data Source={dbPath}");
+    options.UseSqlite($"Data Source={writeDbPath}");
 });
 
-// ==========================================
-// 2. CẤU HÌNH MEDIATR & PIPELINE BEHAVIORS
-// ==========================================
+// Read Database (Đọc 1 DB) - Phục vụ Queries
+builder.Services.AddDbContext<ReadDbContext>(options =>
+{
+    options.UseSqlite($"Data Source={readDbPath}");
+});
+
+// =========================================================================
+// 2. CẤU HÌNH MEDIATR, PIPELINE BEHAVIORS & EVENT HANDLERS
+// =========================================================================
 builder.Services.AddMediatR(cfg =>
 {
-    // Đăng ký toàn bộ Handlers (Command, Query, Notification) trong assembly hiện tại
     cfg.RegisterServicesFromAssembly(Assembly.GetExecutingAssembly());
-
-    // Đăng ký Pipeline Behaviors (Thứ tự chạy: Performance -> Validation -> Handler)
     cfg.AddOpenBehavior(typeof(PerformanceLoggingBehavior<,>));
     cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
 });
 
-// ==========================================
+// =========================================================================
 // 3. CẤU HÌNH FLUENTVALIDATION
-// ==========================================
-// Tự động tìm và đăng ký tất cả AbstractValidator trong assembly
+// =========================================================================
 builder.Services.AddValidatorsFromAssembly(Assembly.GetExecutingAssembly());
 
-// ==========================================
-// 4. CẤU HÌNH DỊCH VỤ PHỤ TRỢ
-// ==========================================
+// =========================================================================
+// 4. CẤU HÌNH SERVICES
+// =========================================================================
 builder.Services.AddSingleton<IActivityLogService, ActivityLogService>();
+builder.Services.AddSingleton<ISyncSettingsService, SyncSettingsService>();
 
-// ==========================================
-// 5. CẤU HÌNH CONTROLLER & SWAGGER
-// ==========================================
+// =========================================================================
+// 5. CẤU HÌNH CONTROLLER, SWAGGER & CORS
+// =========================================================================
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
     c.SwaggerDoc("v1", new()
     {
-        Title = "CQRS & MediatR Practice API",
-        Version = "v1",
-        Description = "API thực hành kiến trúc CQRS, MediatR, Pipeline Behaviors và Domain Events trên .NET 8."
+        Title = "CQRS Dual Database (Write DB & Read DB) Studio",
+        Version = "v2.0",
+        Description = "Hệ thống minh họa chuyên sâu kiến trúc CQRS mức 2: Tách biệt Đọc 1 DB / Ghi 1 DB, Read Projection, Fake Data tải cao & Benchmark."
     });
 });
 
-// Cấu hình CORS để tiện test
 builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy =>
@@ -69,18 +74,19 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-// ==========================================
-// 6. KHỞI TẠO CSDL SQLITE & NẠP SEED DATA
-// ==========================================
+// =========================================================================
+// 6. KHỞI TẠO CẢ 2 FILE CSDL VÀ NẠP DỮ LIỆU BAN ĐẦU
+// =========================================================================
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;
     var logger = services.GetRequiredService<ILogger<Program>>();
-    var dbContext = services.GetRequiredService<AppDbContext>();
+    var writeDbContext = services.GetRequiredService<WriteDbContext>();
+    var readDbContext = services.GetRequiredService<ReadDbContext>();
 
     try
     {
-        await DbInitializer.InitializeAsync(dbContext, logger);
+        await DbInitializer.InitializeAsync(writeDbContext, readDbContext, logger);
     }
     catch (Exception ex)
     {
@@ -88,9 +94,9 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-// ==========================================
+// =========================================================================
 // 7. GLOBAL EXCEPTION HANDLER MIDDLEWARE
-// ==========================================
+// =========================================================================
 app.UseExceptionHandler(exceptionHandlerApp =>
 {
     exceptionHandlerApp.Run(async context =>
@@ -109,6 +115,16 @@ app.UseExceptionHandler(exceptionHandlerApp =>
                 errors = valEx.Errors
             });
         }
+        else if (exception is KeyNotFoundException notFoundEx)
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                title = "Không tìm thấy dữ liệu",
+                status = 404,
+                message = notFoundEx.Message
+            });
+        }
         else
         {
             context.Response.StatusCode = StatusCodes.Status500InternalServerError;
@@ -122,9 +138,9 @@ app.UseExceptionHandler(exceptionHandlerApp =>
     });
 });
 
-// ==========================================
+// =========================================================================
 // 8. CẤU HÌNH MIDDLEWARE & STATIC FILES
-// ==========================================
+// =========================================================================
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -132,16 +148,12 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors();
-
-// Phục vụ giao diện Web Client trong wwwroot tại http://localhost:5000/
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.UseRouting();
 app.UseAuthorization();
 app.MapControllers();
-
-// Fallback route điều hướng về index.html nếu không khớp API
 app.MapFallbackToFile("index.html");
 
 app.Run();

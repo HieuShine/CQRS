@@ -8,18 +8,25 @@ namespace CQRS_Demo.Features.Products.Queries.GetProductById;
 
 public class GetProductByIdQueryHandler : IRequestHandler<GetProductByIdQuery, ProductDto?>
 {
-    private readonly AppDbContext _context;
+    private readonly ReadDbContext _readContext;
     private readonly IActivityLogService _activityLog;
+    private readonly ISyncSettingsService _syncSettings;
 
-    public GetProductByIdQueryHandler(AppDbContext context, IActivityLogService activityLog)
+    public GetProductByIdQueryHandler(
+        ReadDbContext readContext,
+        IActivityLogService activityLog,
+        ISyncSettingsService syncSettings)
     {
-        _context = context;
+        _readContext = readContext;
         _activityLog = activityLog;
+        _syncSettings = syncSettings;
     }
 
     public async Task<ProductDto?> Handle(GetProductByIdQuery request, CancellationToken cancellationToken)
     {
-        var product = await _context.Products
+        _syncSettings.IncrementQueries();
+
+        var item = await _readContext.Products
             .AsNoTracking()
             .Where(p => p.Id == request.Id)
             .Select(p => new ProductDto
@@ -27,33 +34,29 @@ public class GetProductByIdQueryHandler : IRequestHandler<GetProductByIdQuery, P
                 Id = p.Id,
                 Name = p.Name,
                 Sku = p.Sku,
+                Category = p.Category,
                 Price = p.Price,
+                FormattedPrice = p.FormattedPrice,
                 StockQuantity = p.StockQuantity,
+                StockStatus = p.StockStatus,
+                StockBadgeText = p.StockBadgeText,
                 CreatedAt = p.CreatedAt,
-                UpdatedAt = p.UpdatedAt
+                UpdatedAt = p.UpdatedAt,
+                LastSyncedAt = p.LastSyncedAt
             })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (product == null)
+        if (item != null)
         {
             _activityLog.Log(
                 category: "Query",
-                stage: "NotFound",
-                title: "[GetProductById Not Found]",
-                detail: $"Không tìm thấy sản phẩm với Id: {request.Id}",
-                status: "Warning"
+                stage: "QueryExecuted",
+                title: "[ĐỌC 1 DB (GetById)]",
+                detail: $"Đọc chi tiết sản phẩm '{item.Name}' từ read_cqrs.db.",
+                status: "Success"
             );
-            return null;
         }
 
-        _activityLog.Log(
-            category: "Query",
-            stage: "QueryExecuted",
-            title: "[GetProductById Executed]",
-            detail: $"Đã lấy thông tin chi tiết của sản phẩm '{product.Name}' (SKU: {product.Sku}).",
-            status: "Success"
-        );
-
-        return product;
+        return item;
     }
 }

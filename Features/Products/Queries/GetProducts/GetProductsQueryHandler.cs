@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CQRS_Demo.Common.Services;
 using CQRS_Demo.Infrastructure.Persistence;
 using MediatR;
@@ -5,39 +6,47 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CQRS_Demo.Features.Products.Queries.GetProducts;
 
-/// <summary>
-/// Handler xử lý Query lấy danh sách sản phẩm:
-/// - Áp dụng AsNoTracking() để tối ưu hiệu năng đọc (Read-Only)
-/// - Hỗ trợ lọc theo SearchTerm (Tên hoặc Sku)
-/// - Phân trang linh hoạt (Pagination)
-/// </summary>
 public class GetProductsQueryHandler : IRequestHandler<GetProductsQuery, PagedResult<ProductDto>>
 {
-    private readonly AppDbContext _context;
+    private readonly ReadDbContext _readContext;
     private readonly IActivityLogService _activityLog;
+    private readonly ISyncSettingsService _syncSettings;
 
-    public GetProductsQueryHandler(AppDbContext context, IActivityLogService activityLog)
+    public GetProductsQueryHandler(
+        ReadDbContext readContext,
+        IActivityLogService activityLog,
+        ISyncSettingsService syncSettings)
     {
-        _context = context;
+        _readContext = readContext;
         _activityLog = activityLog;
+        _syncSettings = syncSettings;
     }
 
     public async Task<PagedResult<ProductDto>> Handle(GetProductsQuery request, CancellationToken cancellationToken)
     {
-        // 1. Khởi tạo truy vấn AsNoTracking() để không theo dõi state, tăng tốc độ truy vấn
-        var query = _context.Products.AsNoTracking();
+        _syncSettings.IncrementQueries();
+        var sw = Stopwatch.StartNew();
 
-        // 2. Lọc theo từ khóa tìm kiếm (nếu có)
+        var query = _readContext.Products.AsNoTracking();
+
         if (!string.IsNullOrWhiteSpace(request.SearchTerm))
         {
-            var term = request.SearchTerm.Trim().ToLower();
-            query = query.Where(p => p.Name.ToLower().Contains(term) || p.Sku.ToLower().Contains(term));
+            var term = request.SearchTerm.Trim().ToLowerInvariant();
+            query = query.Where(p => p.SearchVector.Contains(term));
         }
 
-        // 3. Đếm tổng số lượng bản ghi khớp
+        if (!string.IsNullOrWhiteSpace(request.Category) && request.Category != "Tất cả")
+        {
+            query = query.Where(p => p.Category == request.Category);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.StockStatus) && request.StockStatus != "All")
+        {
+            query = query.Where(p => p.StockStatus == request.StockStatus);
+        }
+
         var totalCount = await query.CountAsync(cancellationToken);
 
-        // 4. Phân trang và sắp xếp theo ngày tạo mới nhất
         var pageNumber = request.PageNumber < 1 ? 1 : request.PageNumber;
         var pageSize = request.PageSize < 1 ? 10 : request.PageSize;
 
@@ -50,21 +59,28 @@ public class GetProductsQueryHandler : IRequestHandler<GetProductsQuery, PagedRe
                 Id = p.Id,
                 Name = p.Name,
                 Sku = p.Sku,
+                Category = p.Category,
                 Price = p.Price,
+                FormattedPrice = p.FormattedPrice,
                 StockQuantity = p.StockQuantity,
+                StockStatus = p.StockStatus,
+                StockBadgeText = p.StockBadgeText,
                 CreatedAt = p.CreatedAt,
-                UpdatedAt = p.UpdatedAt
+                UpdatedAt = p.UpdatedAt,
+                LastSyncedAt = p.LastSyncedAt
             })
             .ToListAsync(cancellationToken);
+
+        sw.Stop();
 
         _activityLog.Log(
             category: "Query",
             stage: "QueryExecuted",
-            title: "[Query AsNoTracking() Executed]",
-            detail: $"Truy vấn GetProductsQuery thành công: Lấy được {items.Count}/{totalCount} sản phẩm (Trang {pageNumber}, Từ khóa: '{request.SearchTerm ?? "Tất cả"}').",
+            title: "[ĐỌC 1 DB (Read DB)]",
+            detail: $"Query lấy {items.Count}/{totalCount} sản phẩm từ read_cqrs.db trong {sw.ElapsedMilliseconds}ms (Trang {pageNumber}, Search: '{request.SearchTerm ?? "Tất cả"}').",
             status: "Success"
         );
 
-        return new PagedResult<ProductDto>(items, totalCount, pageNumber, pageSize);
+        return new PagedResult<ProductDto>(items, totalCount, pageNumber, pageSize, sw.ElapsedMilliseconds);
     }
 }

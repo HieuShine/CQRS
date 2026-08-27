@@ -4,11 +4,13 @@ using Microsoft.EntityFrameworkCore;
 namespace CQRS_Demo.Infrastructure.Persistence;
 
 /// <summary>
-/// EF Core DbContext kết nối với SQLite database
+/// WRITE DATABASE CONTEXT (write_cqrs.db)
+/// Chuyên trách cho COMMAND Side (Create, Update, Delete).
+/// Chứa dữ liệu chuẩn hóa, bảo vệ toàn vẹn nghiệp vụ và Unique Index.
 /// </summary>
-public class AppDbContext : DbContext
+public class WriteDbContext : DbContext
 {
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
+    public WriteDbContext(DbContextOptions<WriteDbContext> options) : base(options)
     {
     }
 
@@ -30,12 +32,15 @@ public class AppDbContext : DbContext
                   .IsRequired()
                   .HasMaxLength(50);
 
+            entity.Property(e => e.Category)
+                  .HasMaxLength(100);
+
             // Ràng buộc Unique cho SKU
             entity.HasIndex(e => e.Sku)
                   .IsUnique();
 
             entity.Property(e => e.Price)
-                  .HasConversion<double>(); // SQLite lưu số thực tốt nhất qua float/double conversion cho EF Core
+                  .HasConversion<double>();
         });
     }
 }
