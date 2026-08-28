@@ -1,0 +1,14 @@
+# Visual Studio
+.vs/
+*.user
+*.userosscache
+*.sln.docstates
+*.suo
+
+# Build results
+[Bb]in/
+[Oo]bj/
+
+# SQLite WAL and SHM temp files
+*.db-wal
+*.db-shm
